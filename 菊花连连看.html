@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>菊花连连看</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #f5f2e9; text-align: center; padding: 20px 0; font-family: 微软雅黑; }
+        h1 { color: #c28a58; margin-bottom: 15px; font-size: 26px; }
+        .score { color: #8a6d3b; font-size: 22px; margin-bottom: 15px; font-weight: bold; }
+        .game-box { display: grid; grid-template-columns: repeat(6, 70px); gap: 6px; margin: 0 auto; justify-content: center; }
+        .flower { 
+            width: 70px; height: 70px; border-radius: 6px; background: #fff;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 36px; cursor: pointer; transition: 0.2s; box-shadow: 0 2px 3px rgba(0,0,0,0.1);
+        }
+        .flower:hover { transform: scale(1.05); }
+        .flower.active { background: #f8f0e3; }
+    </style>
+</head>
+<body>
+    <h1>🌸 菊花连连看🌸</h1>
+    <div class="score">得分：<span id="scoreNum">0</span></div>
+    <div class="game-box" id="gameBox"></div>
+
+    <script>
+        // 菊花图标（不同品种区分）
+        const flowers = ['🌼', '🏵️', '🌸', '🌺', '🌻'];
+        const row = 6; // 行数
+        const col = 6; // 列数
+        let gameArr = []; // 游戏核心数据
+        let firstPick = null; // 首次选中位置 {i,j,dom}
+        let score = 0;
+        let isWorking = false; // 操作锁定（防重复点击）
+
+        // 初始化游戏（彻底避免初始三连）
+        function initGame() {
+            gameArr = Array(row).fill().map(() => Array(col).fill(''));
+            for (let i = 0; i < row; i++) {
+                for (let j = 0; j < col; j++) {
+                    let flower;
+                    // 循环生成，确保不纵向/横向三连
+                    do {
+                        flower = flowers[Math.floor(Math.random() * flowers.length)];
+                    } while (
+                        (i >= 2 && gameArr[i-1][j] === flower && gameArr[i-2][j] === flower) ||
+                        (j >= 2 && gameArr[i][j-1] === flower && gameArr[i][j-2] === flower)
+                    );
+                    gameArr[i][j] = flower;
+                }
+            }
+            renderGame();
+            firstPick = null;
+            isWorking = false;
+        }
+
+        // 渲染游戏界面
+        function renderGame() {
+            const gameBox = document.getElementById('gameBox');
+            gameBox.innerHTML = '';
+            gameArr.forEach((r, i) => {
+                r.forEach((f, j) => {
+                    const flowerDom = document.createElement('div');
+                    flowerDom.className = 'flower';
+                    flowerDom.innerHTML = f;
+                    flowerDom.dataset.i = i;
+                    flowerDom.dataset.j = j;
+                    flowerDom.onclick = () => pickFlower(i, j, flowerDom);
+                    gameBox.appendChild(flowerDom);
+                });
+            });
+            // 高亮首次选中的菊花
+            if (firstPick?.dom) firstPick.dom.classList.add('active');
+        }
+
+        // 选中菊花逻辑
+        function pickFlower(i, j, dom) {
+            // 锁定中/空项/重复选同一格，不响应
+            if (isWorking || !gameArr[i][j] || (firstPick && firstPick.i === i && firstPick.j === j)) return;
+
+            if (!firstPick) {
+                // 第一次选中
+                firstPick = { i, j, dom };
+                dom.classList.add('active');
+            } else {
+                // 第二次选中，判断是否相邻
+                const { i: i1, j: j1 } = firstPick;
+                const isNear = (Math.abs(i - i1) === 1 && j === j1) || (Math.abs(j - j1) === 1 && i === i1);
+                if (isNear) swapFlower(i1, j1, i, j);
+                else {
+                    // 切换选中项
+                    firstPick.dom.classList.remove('active');
+                    firstPick = { i, j, dom };
+                    dom.classList.add('active');
+                }
+            }
+        }
+
+        // 交换菊花
+        function swapFlower(i1, j1, i2, j2) {
+            isWorking = true;
+            // 暂存原数据（无效交换回退用）
+            const temp = gameArr[i1][j1];
+            gameArr[i1][j1] = gameArr[i2][j2];
+            gameArr[i2][j2] = temp;
+            renderGame();
+
+            // 检测交换后是否可消除
+            setTimeout(() => {
+                const elim1 = checkEliminate(i1, j1);
+                const elim2 = checkEliminate(i2, j2);
+                const allElim = [...new Set([...elim1, ...elim2])]; // 去重
+
+                if (allElim.length > 0) {
+                    eliminateFlower(allElim); // 可消除，执行消除
+                } else {
+                    // 不可消除，回退数据
+                    gameArr[i1][j1] = gameArr[i2][j2];
+                    gameArr[i2][j2] = temp;
+                    renderGame();
+                    resetPick();
+                    isWorking = false;
+                }
+            }, 300);
+        }
+
+        // 检测可消除的菊花（3连及以上）
+        function checkEliminate(i, j) {
+            const target = gameArr[i][j];
+            if (!target) return [];
+            const elimList = [{ i, j }];
+            let left = j-1, right = j+1, top = i-1, bottom = i+1;
+
+            // 横向检测（左右）
+            while (left >= 0 && gameArr[i][left] === target) {
+                elimList.push({ i, j: left });
+                left--;
+            }
+            while (right < col && gameArr[i][right] === target) {
+                elimList.push({ i, j: right });
+                right++;
+            }
+
+            // 纵向检测（上下）
+            while (top >= 0 && gameArr[top][j] === target) {
+                elimList.push({ i: top, j });
+                top--;
+            }
+            while (bottom < row && gameArr[bottom][j] === target) {
+                elimList.push({ i: bottom, j });
+                bottom++;
+            }
+
+            return elimList.length >= 3 ? elimList : [];
+        }
+
+        // 消除菊花+下落补位
+        function eliminateFlower(elimList) {
+            // 计分（每朵10分）
+            score += elimList.length * 10;
+            document.getElementById('scoreNum').innerText = score;
+
+            // 标记消除位置为空
+            elimList.forEach(({i,j}) => gameArr[i][j] = '');
+            renderGame();
+
+            // 下落补位（按列处理）
+            setTimeout(() => {
+                for (let j = 0; j < col; j++) {
+                    const validFlowers = [];
+                    // 收集当前列有效菊花
+                    for (let i = 0; i < row; i++) {
+                        if (gameArr[i][j]) {
+                            validFlowers.push(gameArr[i][j]);
+                            gameArr[i][j] = '';
+                        }
+                    }
+                    // 从底部填充有效菊花
+                    validFlowers.reverse().forEach((f, idx) => {
+                        gameArr[row - 1 - idx][j] = f;
+                    });
+                    // 顶部补新菊花
+                    for (let i = 0; i < row - validFlowers.length; i++) {
+                        gameArr[i][j] = flowers[Math.floor(Math.random() * flowers.length)];
+                    }
+                }
+                renderGame();
+
+                // 检测连锁消除
+                setTimeout(() => {
+                    let hasChain = false;
+                    let allChainElim = [];
+                    for (let i = 0; i < row; i++) {
+                        for (let j = 0; j < col; j++) {
+                            const chainElim = checkEliminate(i, j);
+                            if (chainElim.length > 0) {
+                                hasChain = true;
+                                allChainElim.push(...chainElim);
+                            }
+                        }
+                    }
+                    if (hasChain) {
+                        eliminateFlower([...new Set(allChainElim)]);
+                    } else {
+                        resetPick();
+                        isWorking = false; // 解锁操作
+                    }
+                }, 500);
+            }, 500);
+        }
+
+        // 重置选中状态
+        function resetPick() {
+            if (firstPick?.dom) firstPick.dom.classList.remove('active');
+            firstPick = null;
+        }
+
+        // 启动游戏
+        initGame();
+    </script>
+</body>
+</html>
